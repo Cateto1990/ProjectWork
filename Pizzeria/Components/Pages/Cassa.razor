@@ -1,0 +1,78 @@
+@page "/cassa"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using Pizzeria.Data
+@using Pizzeria.Models
+@inject IDbContextFactory<PizzaDbContext> DbFactory
+
+<style>
+    .cassa-card { padding: 14px; margin-bottom: 12px; border-radius: 12px; border: 1px solid #d9e2ec; background: #fff; }
+    .cassa-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .cassa-azioni { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+</style>
+
+<a href="">&lt; Indietro</a>
+<h3>Cassa</h3>
+
+@foreach (var ord in ordini)
+{
+    <div class="cassa-card">
+        <div class="cassa-top">
+            <strong>Tavolo @ord.Tavolo.Numero</strong>
+            <strong>Totale: @ord.Totale.ToString("0.00") €</strong>
+        </div>
+
+        <ul>
+            @foreach (var r in ord.Righe)
+            {
+                <li>
+                    @r.Quantita× @r.Prodotto.Nome (@r.PrezzoUnitario.ToString("0.00") €)
+                    @foreach (var e in r.Extra)
+                    {
+                        <span>+ @e.Ingrediente.Nome (@e.PrezzoApplicato.ToString("0.00") €) </span>
+                    }
+                </li>
+            }
+        </ul>
+
+        <div class="cassa-azioni">
+            <button class="btn btn-sm btn-success" @onclick="() => ChiudiConto(ord.Id, MetodoPagamento.Contanti)">Paga con contanti</button>
+            <button class="btn btn-sm btn-success" @onclick="() => ChiudiConto(ord.Id, MetodoPagamento.Carta)">Paga con carta</button>
+        </div>
+    </div>
+}
+
+@code {
+    List<Ordine> ordini = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Carica();
+    }
+
+    async Task Carica()
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+
+        ordini = await db.Ordini
+            .Include(o => o.Tavolo)
+            .Include(o => o.Righe).ThenInclude(r => r.Prodotto)
+            .Include(o => o.Righe).ThenInclude(r => r.Extra).ThenInclude(e => e.Ingrediente)
+            .Where(o => o.Stato == StatoOrdine.Aperto)
+            .OrderBy(o => o.Tavolo.Numero)
+            .ToListAsync();
+    }
+
+    async Task ChiudiConto(int ordineId, MetodoPagamento metodo)
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+        var ordine = await db.Ordini.FirstAsync(o => o.Id == ordineId);
+
+        ordine.Stato = StatoOrdine.Pagato;
+        ordine.MetodoPagamento = metodo;
+        ordine.DataPagamento = DateTime.Now;
+
+        await db.SaveChangesAsync();
+        await Carica();
+    }
+}

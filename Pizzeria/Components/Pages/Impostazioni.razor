@@ -1,0 +1,20 @@
+@page "/impostazioni"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using Pizzeria.Data
+@using Pizzeria.Models
+@inject IDbContextFactory<PizzaDbContext> DbFactory
+
+
+<PageTitle>Impostazioni</PageTitle>
+<a href="">‹ Indietro</a>
+
+
+<div class="d-grid gap-3" style="max-width: 400px;">
+    <button class="btn btn-light btn-lg border py-4">Aggiorna Pizze</button>
+    <button class="btn btn-light btn-lg border py-4">Aggiorna Ingredienti</button>
+    <button class="btn btn-light btn-lg border py-4">Aggiorna Bibite</button>
+    <button class="btn btn-light btn-lg border py-4">Aggiorna Dolci</button>
+    <button class="btn btn-light btn-lg border py-4">Aggiorna Tavoli</button>
+</div>
+

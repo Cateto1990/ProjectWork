@@ -1,0 +1,80 @@
+@page "/cucina"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using Pizzeria.Data
+@using Pizzeria.Models
+@inject IDbContextFactory<PizzaDbContext> DbFactory
+
+<style>
+    .comanda-card { padding: 14px; margin-bottom: 12px; border-radius: 12px; border: 1px solid #d9e2ec; background: #fff; }
+    .comanda-top { display: flex; justify-content: space-between; align-items: center; }
+    .badge-stato { padding: 4px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: #f1f5f9; }
+</style>
+
+<a href="">&lt; Indietro</a>
+<h3>Cucina</h3>
+
+@foreach (var r in righe)
+{
+    <div class="comanda-card">
+        <div class="comanda-top">
+            <strong>Tavolo @r.Ordine.Tavolo.Numero</strong>
+            <span class="badge-stato">@r.StatoPreparazione</span>
+        </div>
+
+        <div class="mt-1">
+            @r.Quantita× @r.Prodotto.Nome
+            @foreach (var e in r.Extra)
+            {
+                <span>+ @e.Ingrediente.Nome </span>
+            }
+        </div>
+
+        @if (r.Note != null)
+        {
+            <div class="text-muted small">Note: @r.Note</div>
+        }
+
+        <button class="btn btn-sm btn-success mt-2" @onclick="() => Avanza(r.Id)">
+            @(r.StatoPreparazione == StatoPreparazione.InAttesa ? "Inizia preparazione" : "Segna come pronta")
+        </button>
+    </div>
+}
+
+@code {
+    List<RigaOrdine> righe = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Carica();
+    }
+
+    async Task Carica()
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+
+        righe = await db.RigheOrdine
+            .Include(r => r.Ordine).ThenInclude(o => o.Tavolo)
+            .Include(r => r.Prodotto)
+            .Include(r => r.Extra).ThenInclude(e => e.Ingrediente)
+            .Where(r => r.Ordine.Stato == StatoOrdine.Aperto
+                     && r.StatoPreparazione != StatoPreparazione.Pronto
+                     && r.Prodotto.Tipo != TipoProdotto.Bibita)
+            .OrderBy(r => r.Id)
+            .ToListAsync();
+    }
+
+    async Task Avanza(int rigaId)
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+        var riga = await db.RigheOrdine.FirstAsync(r => r.Id == rigaId);
+
+        if (riga.StatoPreparazione == StatoPreparazione.InAttesa)
+            riga.StatoPreparazione = StatoPreparazione.InPreparazione;
+        else
+            riga.StatoPreparazione = StatoPreparazione.Pronto;
+
+        await db.SaveChangesAsync();
+        await Carica();
+    }
+}

@@ -1,0 +1,45 @@
+@page "/sala"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using Pizzeria.Data
+@using Pizzeria.Models
+@inject IDbContextFactory<PizzaDbContext> DbFactory
+
+<style>
+    .griglia-sala { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    .card-tavolo { display: block; padding: 14px; border-radius: 12px; text-decoration: none; color: #1f2933; border: 1px solid #d9e2ec; }
+    .card-libero { background: #eefaf3; border-color: #9ae6b4; }
+    .card-occupato { background: #fff5f5; border-color: #feb2b2; }
+</style>
+
+<a href="">&lt; Indietro</a>
+<h3 class="text-center">Sala</h3>
+
+<div class="griglia-sala">
+    @foreach (var t in tavoli)
+    {
+        var occupato = Occupato(t.Id);
+        <a class="card-tavolo @(occupato ? "card-occupato" : "card-libero")" href="/ordine/@t.Id">
+            <div><strong>Tavolo @t.Numero</strong></div>
+            <div>@t.Posti posti</div>
+            <div class="mt-2"><strong>@(occupato ? "Occupato" : "Libero")</strong></div>
+        </a>
+    }
+</div>
+
+@code {
+    List<Tavolo> tavoli = new();
+    List<Ordine> ordiniAperti = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+        tavoli = await db.Tavoli.OrderBy(t => t.Numero).ToListAsync();
+        ordiniAperti = await db.Ordini.Where(o => o.Stato == StatoOrdine.Aperto).ToListAsync();
+    }
+
+    bool Occupato(int tavoloId)
+    {
+        return ordiniAperti.Any(o => o.TavoloId == tavoloId);
+    }
+}

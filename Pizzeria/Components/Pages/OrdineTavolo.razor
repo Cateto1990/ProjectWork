@@ -1,0 +1,163 @@
+@page "/ordine/{TavoloId:int}"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using Pizzeria.Data
+@using Pizzeria.Models
+@inject IDbContextFactory<PizzaDbContext> DbFactory
+
+<style>
+    .box-ordine { padding: 14px; margin-bottom: 12px; border-radius: 12px; border: 1px solid #d9e2ec; background: #fff; }
+    .riga-controlli { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+</style>
+
+<a href="/sala">&lt; Indietro</a>
+<h3>Tavolo @tavolo?.Numero</h3>
+
+<div class="box-ordine">
+    <div class="riga-controlli">
+        <button class="btn btn-sm @(tipo == TipoProdotto.Pizza ? "btn-dark" : "btn-outline-dark")"
+                @onclick="() => CambiaTipo(TipoProdotto.Pizza)">Pizze</button>
+
+        <button class="btn btn-sm @(tipo == TipoProdotto.Bibita ? "btn-dark" : "btn-outline-dark")"
+                @onclick="() => CambiaTipo(TipoProdotto.Bibita)">Bibite</button>
+
+        <button class="btn btn-sm @(tipo == TipoProdotto.Dolce ? "btn-dark" : "btn-outline-dark")"
+                @onclick="() => CambiaTipo(TipoProdotto.Dolce)">Dolci</button>
+    </div>
+
+    <div class="riga-controlli">
+        <select class="form-select form-select-sm w-auto" @bind="prodottoId">
+            <option value="0">Scegli prodotto</option>
+            @foreach (var p in prodotti.Where(p => p.Tipo == tipo))
+            {
+                <option value="@p.Id">@p.Nome (@p.Prezzo.ToString("0.00") €)</option>
+            }
+        </select>
+
+        <input type="number" min="1" class="form-control form-control-sm" style="width: 80px;" @bind="quantita" />
+
+        @if (tipo == TipoProdotto.Pizza)
+        {
+            <select class="form-select form-select-sm w-auto" @bind="ingredienteId">
+                <option value="0">Nessun extra</option>
+                @foreach (var i in ingredienti)
+                {
+                    <option value="@i.Id">+ @i.Nome (@i.CostoAggiunta.ToString("0.00") €)</option>
+                }
+            </select>
+
+            <input class="form-control form-control-sm w-auto" placeholder="Note per la cucina" @bind="note" />
+        }
+
+        <button class="btn btn-sm btn-success" @onclick="Aggiungi">Aggiungi</button>
+    </div>
+</div>
+
+<div class="box-ordine">
+    <strong>Ordine attuale</strong>
+
+    @if (ordine == null || ordine.Righe.Count == 0)
+    {
+        <p>Ordine vuoto.</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var r in ordine.Righe)
+            {
+                <li>
+                    @r.Quantita× @r.Prodotto.Nome
+                    @foreach (var e in r.Extra)
+                    {
+                        <span>+ @e.Ingrediente.Nome </span>
+                    }
+                    @r.Note
+                </li>
+            }
+        </ul>
+        <strong>Totale: @ordine.Totale.ToString("0.00") €</strong>
+    }
+</div>
+
+@code {
+    [Parameter] public int TavoloId { get; set; }
+
+    Tavolo? tavolo;
+    Ordine? ordine;
+    List<Prodotto> prodotti = new();
+    List<Ingrediente> ingredienti = new();
+
+    TipoProdotto tipo = TipoProdotto.Pizza;
+    int prodottoId = 0;
+    int ingredienteId = 0;
+    int quantita = 1;
+    string note = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await Carica();
+    }
+
+    async Task Carica()
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+
+        tavolo = await db.Tavoli.FirstAsync(t => t.Id == TavoloId);
+        prodotti = await db.Prodotti.Where(p => p.Attivo).ToListAsync();
+        ingredienti = await db.Ingredienti.Where(i => i.Attivo).ToListAsync();
+
+        ordine = await db.Ordini
+            .Include(o => o.Righe).ThenInclude(r => r.Prodotto)
+            .Include(o => o.Righe).ThenInclude(r => r.Extra).ThenInclude(e => e.Ingrediente)
+            .FirstOrDefaultAsync(o => o.TavoloId == TavoloId && o.Stato == StatoOrdine.Aperto);
+    }
+
+    void CambiaTipo(TipoProdotto nuovoTipo)
+    {
+        tipo = nuovoTipo;
+        prodottoId = 0;
+        ingredienteId = 0;
+    }
+
+    async Task Aggiungi()
+    {
+        var prodotto = prodotti.FirstOrDefault(p => p.Id == prodottoId);
+       if (prodotto == null || quantita < 1) return;
+
+        using var db = await DbFactory.CreateDbContextAsync();
+
+        var ord = await db.Ordini.FirstOrDefaultAsync(o => o.TavoloId == TavoloId && o.Stato == StatoOrdine.Aperto);
+        if (ord == null)
+        {
+            ord = new Ordine { TavoloId = TavoloId, DataOra = DateTime.Now, Stato = StatoOrdine.Aperto };
+            db.Ordini.Add(ord);
+        }
+
+        var riga = new RigaOrdine
+        {
+            Ordine = ord,
+            ProdottoId = prodotto.Id,
+            Quantita = quantita,
+            PrezzoUnitario = prodotto.Prezzo,
+            Note = note == "" ? null : note
+        };
+
+        var prezzoRiga = prodotto.Prezzo;
+        var ingrediente = ingredienti.FirstOrDefault(i => i.Id == ingredienteId);
+        if (tipo == TipoProdotto.Pizza && ingrediente != null)
+        {
+            riga.Extra.Add(new RigaOrdineIngrediente { IngredienteId = ingrediente.Id, PrezzoApplicato = ingrediente.CostoAggiunta });
+            prezzoRiga += ingrediente.CostoAggiunta;
+        }
+
+        db.RigheOrdine.Add(riga);
+        ord.Totale += prezzoRiga * quantita;
+        await db.SaveChangesAsync();
+
+        prodottoId = 0;
+        ingredienteId = 0;
+        quantita = 1;
+        note = "";
+        await Carica();
+    }
+}
